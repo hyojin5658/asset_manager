@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f4f6fa" />
+  <title>나의 자산</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <a class="skip-link" href="#asset-list-section">자산 목록으로 건너뛰기</a>
+
+  <header class="app-header">
+    <div class="wrap header-inner">
+      <h1 class="app-title">나의 자산</h1>
+      <button type="button" id="add-btn" class="btn btn-primary">
+        <span aria-hidden="true">＋</span> 자산 추가
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- 6.1 대시보드: 합계 요약 -->
+    <section class="summary" aria-labelledby="summary-title">
+      <h2 id="summary-title" class="sr-only">자산 합계</h2>
+      <div class="card total-card">
+        <p class="total-label">총 자산</p>
+        <p class="total-amount" id="total-amount" aria-live="polite" aria-atomic="true">불러오는 중…</p>
+        <p class="total-hint" id="total-hint"></p>
+      </div>
+      <ul class="cat-cards" id="cat-cards" aria-label="분류별 합계"></ul>
+    </section>
+
+    <!-- 6.1 대시보드: 자산 목록 -->
+    <section id="asset-list-section" class="list-section" aria-labelledby="list-title" tabindex="-1">
+      <div class="list-head">
+        <h2 id="list-title">자산 목록</h2>
+        <p class="list-sort">최근 수정 순</p>
+      </div>
+      <div class="db-bar">
+        <p class="db-file" id="db-file">엑셀 DB 연결 중…</p>
+        <button type="button" class="btn btn-small btn-ghost" id="reload-btn">엑셀에서 다시 불러오기</button>
+      </div>
+      <div class="filters" id="filters" role="group" aria-label="분류 필터"></div>
+      <div id="sheet-warnings"></div>
+      <div id="list-status"></div>
+      <ul id="asset-list" class="asset-list"></ul>
+    </section>
+  </main>
+
+  <!-- 6.2 자산 추가/수정 -->
+  <dialog id="form-dialog" class="dialog" aria-labelledby="form-title">
+    <form id="asset-form" novalidate>
+      <div class="dialog-head">
+        <h2 id="form-title">자산 추가</h2>
+        <button type="button" class="icon-btn" data-close aria-label="닫기">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <fieldset class="field" aria-describedby="err-category">
+          <legend class="field-label">분류 <span class="req" aria-hidden="true">*</span></legend>
+          <div class="segmented" id="category-options"></div>
+          <p class="field-error" id="err-category"></p>
+        </fieldset>
+
+        <div class="field">
+          <label class="field-label" for="f-name">이름 <span class="req" aria-hidden="true">*</span></label>
+          <input id="f-name" name="name" type="text" autocomplete="off" maxlength="50"
+                 placeholder="예: 국민은행 정기예금" aria-describedby="err-name" required />
+          <p class="field-error" id="err-name"></p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="f-amount">금액 <span class="req" aria-hidden="true">*</span></label>
+          <div class="amount-input">
+            <input id="f-amount" name="amount" type="text" inputmode="numeric" autocomplete="off"
+                   placeholder="0" aria-describedby="amount-help err-amount" required />
+            <span class="unit" aria-hidden="true">원</span>
+          </div>
+          <p class="field-help" id="amount-help">0 이상의 원 단위 정수로 입력해 주세요.</p>
+          <p class="field-error" id="err-amount"></p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="f-memo">메모 <span class="optional">(선택)</span></label>
+          <textarea id="f-memo" name="memo" rows="3" maxlength="500"
+                    placeholder="예: 2027년 3월 만기" aria-describedby="memo-count err-memo"></textarea>
+          <p class="field-help counter" id="memo-count">0 / 500</p>
+          <p class="field-error" id="err-memo"></p>
+        </div>
+
+        <label class="check-row">
+          <input id="f-included" name="includedInTotal" type="checkbox" checked />
+          <span>총 자산에 포함</span>
+        </label>
+
+        <p class="form-error" id="form-error" role="alert"></p>
+      </div>
+
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-ghost" data-close>취소</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 6.4 삭제 확인 -->
+  <dialog id="delete-dialog" class="dialog dialog-sm" aria-labelledby="delete-title" aria-describedby="delete-desc">
+    <div class="dialog-head">
+      <h2 id="delete-title">자산을 삭제할까요?</h2>
+    </div>
+    <div class="dialog-body">
+      <p id="delete-desc"><strong id="delete-name"></strong> 항목을 삭제하면 되돌릴 수 없어요.</p>
+      <p class="form-error" id="delete-error" role="alert"></p>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" class="btn btn-ghost" id="delete-cancel">취소</button>
+      <button type="button" class="btn btn-danger" id="delete-confirm">삭제</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
