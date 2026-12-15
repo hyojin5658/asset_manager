@@ -161,17 +161,6 @@ ul { list-style: none; margin: 0; padding: 0; }
 .is-excluded .asset-amount { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
 .asset-actions { display: flex; gap: 6px; }
 
-.db-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-.db-file { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
-.db-file strong { color: var(--text); }
-.sheet-warn {
-  background: #fff8e6; border: 1px solid #f1d38a; border-radius: var(--radius-sm); padding: 12px 14px;
-  margin-bottom: 12px; font-size: .88rem; color: #6b4a00;
-}
-.sheet-warn summary { cursor: pointer; font-weight: 700; }
-.sheet-warn ul { list-style: disc; padding-left: 20px; margin-top: 8px; display: grid; gap: 4px; }
-.include-input:disabled { cursor: progress; opacity: .6; }
-
 /* ---------- 상태 박스 ---------- */
 .state-box {
   display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
