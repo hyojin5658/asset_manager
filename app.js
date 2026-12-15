@@ -1,92 +1,73 @@
 /*
  * 나의 자산 — 화면 동작
- * 데이터는 서버(server.mjs)를 통해 엑셀 파일(data/assets.xlsx)에 저장한다.
+ * 데이터는 이 브라우저의 localStorage에 저장한다 (기획서 11장: 단일 기기 로컬 앱).
  */
 (function () {
   'use strict';
 
   const C = window.AssetCore;
+  const STORAGE_KEY = 'my-assets:v1';
 
   // ---------- 상태 ----------
   const state = {
     items: [],
     loading: true,
-    loadError: null, // 불러오기 실패 메시지
-    warnings: [], // 엑셀에서 형식이 맞지 않아 건너뛴 행
-    file: '',
-    pending: new Set(), // 저장 중인 체크박스 id
+    loadError: false,
     filter: 'all', // 'all' | category id
     editingId: null, // null이면 추가 모드
     deletingId: null,
     saving: false,
   };
 
-  // ---------- 서버 API ----------
-  // 저장 요청이 시작될 때마다 늘어난다.
-  // 서버는 저장을 받은 순서대로 처리하므로, 가장 마지막 저장의 응답이 가장 최신 데이터다.
-  // 그보다 먼저 시작한 불러오기·저장의 응답은 오래된 데이터라 화면에 반영하지 않는다.
-  let writeSeq = 0;
+  // ---------- 저장소 ----------
+  const store = {
+    load() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error('저장된 데이터 형식이 올바르지 않습니다.');
+      return parsed.filter(C.isValidStoredItem);
+    },
+    save(items) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    },
+  };
 
-  async function write(method, url, body) {
-    const seq = ++writeSeq;
-    const data = await api(method, url, body);
-    if (seq === writeSeq) applyData(data);
-    return data;
-  }
-
-  async function api(method, url, body) {
-    let res;
+  /** 저장에 성공했을 때만 상태를 바꾼다. 실패하면 이전 상태가 그대로 남는다. */
+  function persist(nextItems) {
     try {
-      res = await fetch(url, {
-        method: method,
-        headers: body ? { 'Content-Type': 'application/json' } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
-      });
+      store.save(nextItems);
+      state.items = nextItems;
+      return true;
     } catch (err) {
-      throw new Error('서버에 연결할 수 없어요. 터미널에서 npm start로 서버를 켠 뒤 http://localhost:3000 으로 열어 주세요.');
+      console.error('저장 실패', err);
+      return false;
     }
-    let data = null;
-    try { data = await res.json(); } catch (err) { /* JSON이 아닌 응답 */ }
-    if (!res.ok) {
-      const error = new Error((data && data.error) || '요청을 처리하지 못했어요. (' + res.status + ')');
-      error.status = res.status;
-      error.fields = data && data.fields;
-      throw error;
-    }
-    return data;
   }
 
-  function applyData(data) {
-    state.items = data.items;
-    state.warnings = data.warnings || [];
-    state.file = data.file || '';
-  }
-
-  /** quiet: 이미 화면이 있으면 로딩 표시 없이 조용히 새로 읽는다 (엑셀에서 고친 내용 반영) */
-  async function loadItems(quiet) {
-    if (!quiet) {
-      state.loading = true;
-      state.loadError = null;
-      render();
-    }
-    const seqAtStart = writeSeq;
-    try {
-      const data = await api('GET', '/api/assets');
-      if (seqAtStart !== writeSeq) return; // 그사이 저장이 있었음: 저장 응답이 더 최신
-      applyData(data);
-      state.loadError = null;
-    } catch (err) {
-      if (seqAtStart !== writeSeq && quiet) return;
-      console.error('불러오기 실패', err);
-      if (!quiet) state.items = [];
-      state.loadError = err.message;
-    }
-    state.loading = false;
+  function loadItems() {
+    state.loading = true;
+    state.loadError = false;
     render();
+    // 로딩 상태가 0원으로 보이지 않도록 한 프레임 뒤에 읽는다.
+    requestAnimationFrame(() => {
+      try {
+        state.items = store.load();
+      } catch (err) {
+        console.error('불러오기 실패', err);
+        state.items = [];
+        state.loadError = true;
+      }
+      state.loading = false;
+      render();
+    });
   }
 
-  function busy() {
-    return state.saving || state.pending.size > 0 || formDialog.open || deleteDialog.open;
+  function newId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
 
   // ---------- DOM 헬퍼 ----------
@@ -124,31 +105,8 @@
   function render() {
     renderSummary();
     renderFilters();
-    renderDbBar();
-    renderWarnings();
     renderList();
-    $('#add-btn').disabled = state.loading || Boolean(state.loadError);
-  }
-
-  function renderDbBar() {
-    const info = $('#db-file');
-    info.replaceChildren();
-    if (state.loading) info.textContent = '엑셀 DB 연결 중…';
-    else if (state.loadError) info.textContent = '엑셀 DB에 연결되지 않았어요';
-    else info.append('저장 위치: ', el('strong', { text: state.file }));
-    $('#reload-btn').disabled = state.loading;
-  }
-
-  function renderWarnings() {
-    const box = $('#sheet-warnings');
-    box.replaceChildren();
-    if (state.loading || state.loadError || state.warnings.length === 0) return;
-    box.append(el('details', { class: 'sheet-warn' }, [
-      el('summary', { text: '⚠ 엑셀 파일에서 형식이 맞지 않는 행 ' + state.warnings.length + '개는 목록과 합계에서 빠졌어요' }),
-      el('ul', null, state.warnings.map((w) => el('li', {
-        text: w.row + '행' + (w.name ? ' (' + w.name + ')' : '') + ': ' + w.message,
-      }))),
-    ]));
+    $('#add-btn').disabled = state.loading || state.loadError;
   }
 
   function renderSummary() {
@@ -229,8 +187,8 @@
 
     if (state.loadError) {
       status.append(el('div', { class: 'state-box state-error', role: 'alert' }, [
-        el('p', { class: 'state-title', text: '엑셀 DB를 불러오지 못했어요' }),
-        el('p', { text: state.loadError }),
+        el('p', { class: 'state-title', text: '저장된 자산을 불러오지 못했어요' }),
+        el('p', { text: '기존 데이터를 보호하기 위해 추가·수정을 잠시 막았어요. 다시 시도해 보세요.' }),
         el('button', { type: 'button', class: 'btn btn-primary', dataset: { action: 'retry' }, text: '다시 시도' }),
       ]));
       return;
@@ -276,7 +234,6 @@
           type: 'checkbox',
           class: 'include-input',
           checked: included,
-          disabled: state.pending.has(item.id),
           'aria-label': item.name + ' 총 자산에 포함',
           dataset: { action: 'toggle' },
         }),
@@ -318,24 +275,14 @@
   }
 
   // ---------- 포함 여부 토글 ----------
-  function setIncluded(id, value) {
-    state.items = state.items.map((it) => (it.id === id ? Object.assign({}, it, { includedInTotal: value }) : it));
-  }
-
-  async function toggleIncluded(id, checked) {
-    if (!state.items.some((it) => it.id === id) || state.pending.has(id)) return;
-    // 합계는 바로 바꿔 보여 주고, 저장에 실패하면 이 항목만 되돌린다.
-    setIncluded(id, checked);
-    state.pending.add(id);
-    render();
-    try {
-      await write('PATCH', '/api/assets/' + encodeURIComponent(id), { includedInTotal: checked });
-    } catch (err) {
-      setIncluded(id, !checked);
-      toast(err.message + ' 이전 상태로 되돌렸어요.', 'error');
-      if (err.status === 404) loadItems(true);
+  function toggleIncluded(id, checked) {
+    const target = state.items.find((it) => it.id === id);
+    if (!target) return;
+    const next = state.items.map((it) => (it.id === id ? Object.assign({}, it, { includedInTotal: checked }) : it));
+    // 체크 토글은 목록 순서가 흔들리지 않도록 수정 시각을 바꾸지 않는다.
+    if (!persist(next)) {
+      toast('저장하지 못해 이전 상태로 되돌렸어요. 잠시 후 다시 시도해 주세요.', 'error');
     }
-    state.pending.delete(id);
     render();
     const box = document.querySelector('.asset[data-id="' + CSS.escape(id) + '"] .include-input');
     if (box) box.focus();
@@ -441,22 +388,32 @@
     saveBtn.disabled = true;
     saveBtn.textContent = '저장 중…';
 
+    const now = new Date().toISOString();
     const editingId = state.editingId;
-    const body = Object.assign({}, result.value, { amount: result.value.amountKrw });
-    const request = editingId
-      ? write('PUT', '/api/assets/' + encodeURIComponent(editingId), body)
-      : write('POST', '/api/assets', body);
+    let next;
+    if (editingId) {
+      if (!state.items.some((it) => it.id === editingId)) {
+        finishSaving(saveBtn, label);
+        $('#form-error').textContent = '이 항목은 이미 삭제되었어요. 창을 닫고 목록을 확인해 주세요.';
+        return;
+      }
+      next = state.items.map((it) => (it.id === editingId ? C.applyUpdate(it, result.value, now) : it));
+    } else {
+      next = [C.createItem(result.value, now, newId())].concat(state.items);
+    }
 
-    request.then(() => {
-      finishSaving(saveBtn, label);
-      closeForm();
-      render();
-      toast(editingId ? '‘' + result.value.name + '’을(를) 수정했어요' : '‘' + result.value.name + '’을(를) 추가했어요');
-    }).catch((err) => {
-      finishSaving(saveBtn, label);
-      if (err.fields) setErrors(err.fields);
-      $('#form-error').textContent = err.message + ' 입력한 내용은 그대로 남아 있어요.';
-    });
+    const ok = persist(next);
+    finishSaving(saveBtn, label);
+
+    if (!ok) {
+      $('#form-error').textContent =
+        '저장하지 못했어요. 브라우저 저장 공간을 확인한 뒤 다시 시도해 주세요. 입력한 내용은 그대로 남아 있어요.';
+      return;
+    }
+
+    closeForm();
+    render();
+    toast(editingId ? '‘' + result.value.name + '’을(를) 수정했어요' : '‘' + result.value.name + '’을(를) 추가했어요');
   });
 
   function finishSaving(btn, label) {
@@ -488,23 +445,14 @@
 
   $('#delete-cancel').addEventListener('click', () => deleteDialog.close());
 
-  $('#delete-confirm').addEventListener('click', async () => {
+  $('#delete-confirm').addEventListener('click', () => {
     const id = state.deletingId;
     const target = state.items.find((it) => it.id === id);
     if (!target) { deleteDialog.close(); render(); return; }
 
-    const btn = $('#delete-confirm');
-    btn.disabled = true;
-    btn.textContent = '삭제 중…';
-    $('#delete-error').textContent = '';
-    try {
-      await write('DELETE', '/api/assets/' + encodeURIComponent(id));
-    } catch (err) {
-      $('#delete-error').textContent = err.message;
+    if (!persist(state.items.filter((it) => it.id !== id))) {
+      $('#delete-error').textContent = '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.';
       return;
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '삭제';
     }
     lastFocus = $('#add-btn');
     deleteDialog.close();
@@ -553,11 +501,9 @@
     if (btn.dataset.action === 'delete') openDelete(item);
   });
 
-  $('#reload-btn').addEventListener('click', () => loadItems(!state.loadError));
-
-  // 엑셀에서 고치고 돌아오면 최신 내용을 다시 읽는다.
-  window.addEventListener('focus', () => {
-    if (!state.loading && !state.loadError && !busy()) loadItems(true);
+  // 다른 탭에서 바뀐 내용 반영
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY && !formDialog.open && !deleteDialog.open) loadItems();
   });
 
   // ---------- 시작 ----------
